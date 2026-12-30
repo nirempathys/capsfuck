@@ -87,7 +87,7 @@ if [ ! -x "$CF" ]; then
 fi
 "$CF" --version >/dev/null 2>&1 && ok "$("$CF" --version 2>&1 | head -1)" || warn "cloudflared gagal jalan"
 
-APK="$DIR/clone/build/capsfuck.apk"
+APK="$DIR/capsfuck.apk"
 
 if [ "$HAS_ROOT" = "1" ]; then
   say "install browser"

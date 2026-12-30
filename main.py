@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 
 from utils.config import (HOST, PORT, WORKERS, CLEANUP_INTERVAL, TASK_TIMEOUT,
                           LOGS_DIR, SID)
@@ -41,7 +42,17 @@ class Capsfuck:
             self.pool.gc()
 
 
-app = Capsfuck().app
+_app = Capsfuck()
+
+_base = __import__("pathlib").Path(__file__).resolve().parent
+
+
+@_app.app.get("/docs.html", include_in_schema=False)
+async def docs_page():
+    return FileResponse(str(_base / "docs.html"), media_type="text/html")
+
+
+app = _app.app
 
 if __name__ == "__main__":
     uvicorn.run("main:app", host=HOST, port=PORT, reload=False)

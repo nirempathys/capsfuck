@@ -64,7 +64,8 @@ public class CapsService extends Service {
                     int n = readWorkers();
                     Class<?>[] cls = {Worker.class, W1.class, W2.class, W3.class, W4.class,
                             W5.class, W6.class, W7.class, W8.class, W9.class,
-                            W10.class, W11.class, W12.class, W13.class, W14.class, W15.class};
+                            W10.class, W11.class, W12.class, W13.class, W14.class, W15.class,
+                            W16.class, W17.class, W18.class, W19.class};
                     for (int i = 0; i < n && i < cls.length; i++) {
                         try {
                             Intent it = new Intent(getApplicationContext(), cls[i]);
@@ -96,7 +97,7 @@ public class CapsService extends Service {
             while ((ln = r.readLine()) != null) {
                 ln = ln.trim();
                 if (ln.startsWith("workers=")) {
-                    n = Math.max(1, Math.min(16, Integer.parseInt(ln.substring(8).trim())));
+                    n = Math.max(1, Math.min(20, Integer.parseInt(ln.substring(8).trim())));
                 }
             }
             r.close();

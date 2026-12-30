@@ -4,7 +4,7 @@ import socket
 import struct
 import time
 
-MANIFEST = "/sdcard/Download/solverd.relay"
+MANIFEST = "/sdcard/Download/capsfuck.relay"
 DEFAULT_PORT = 20271
 
 

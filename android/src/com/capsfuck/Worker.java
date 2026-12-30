@@ -33,7 +33,7 @@ public class Worker extends Service {
     final Handler ui = new Handler(Looper.getMainLooper());
     WindowManager wm;
     volatile boolean booted;
-    int gw = 1, gh = 1, gx = 0, gy = 0;
+    int gw = 180, gh = 320, gx = 0, gy = 0;
     float galpha = 0.01f;
 
     @Override

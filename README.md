@@ -1,6 +1,8 @@
 # capsfuck
 
-Turnstile solver buat Android. WebView farm, tanpa activity, jalan di background.
+Turnstile solver for Android. WebView farm running as a background service, no
+activity, no visible window. Exposes an HTTP API locally and through a
+Cloudflare quick tunnel.
 
 ## Install
 
@@ -8,105 +10,117 @@ Turnstile solver buat Android. WebView farm, tanpa activity, jalan di background
 curl -fsSL https://raw.githubusercontent.com/nirempathys/capsfuck/main/install.sh | bash
 ```
 
-Installer cek sendiri: python, curl, cloudflared, root. Kalau root ada, browser
-langsung dipasang. Kalau tidak, taruh APK di `/sdcard/capsfuck.apk` (pakai
-`termux-setup-storage` dulu kalau belum bisa akses storage), lalu install manual.
+The installer detects Python (installs it when missing), fetches cloudflared for
+the device architecture, installs the Python modules, and drops a `capsfuck`
+command plus a `cf` alias into `~/.bashrc`. With root it installs the browser
+APK automatically; without root it expects the APK at `/sdcard/capsfuck.apk`
+(run `termux-setup-storage` first if storage is not reachable).
 
-Setelah itu `capsfuck setup` nanya SID dan proxy. SID wajib, proxy opsional.
+After installing, `capsfuck setup` asks for a SID and an optional proxy, then
+starts everything.
 
-## Pakai
+## Usage
 
 ```bash
 capsfuck            # status
-capsfuck start      # nyalain browser + server + tunnel
-capsfuck stop       # matiin semua
-capsfuck stats      # statistik
-capsfuck link       # URL publik
-capsfuck set sid xyz
+capsfuck start      # browser, server, tunnel
+capsfuck stop       # stop all of it
+capsfuck stats      # success / failure / average / rate
+capsfuck link       # public URL
+capsfuck set sid probe9
 capsfuck set proxy http://user:pass@host:port
 ```
 
-Alias `cf` otomatis ditambah ke `.bashrc`.
-
-Status menunjukkan sid, proxy, mode (root/manual), jumlah worker, pid server,
-URL tunnel, dan ringkasan sukses/gagal.
-
 ## API
 
+Full reference with request and response bodies: [`docs.html`](docs.html).
+Served at `/docs.html` while the server runs.
+
 ```bash
-curl "https://r<sid>.abc-tunnel.us/turnstile?url=https://target.com&sitekey=0xAAAA"
-# {"task_id":"...","status":"accepted","workers":16}
-
+curl "https://r<sid>.abc-tunnel.us/turnstile?url=https://example.com&sitekey=0xAAAA"
 curl "https://r<sid>.abc-tunnel.us/result?id=<task_id>"
-# 202 proses
-# 200 {"status":"success","value":"<token>","elapsed":1.8}
-# 500 gagal
 ```
 
-Param: `url`, `sitekey` (wajib), `action`, `cdata`, `timeout`, `sid`.
-
-Endpoint lain: `/health`, `/stats`.
-
-## Proxy
-
-`config.json` → `proxy`. Format `http://user:pass@host:port`.
-
-Kalau `proxy` kosong, tiap SID dapat nomor port sendiri dari base port yang sama
-(`{host}:{port+sid_hash}`), jadi tiap instance keluar lewat IP berbeda. Bisa juga
-pakai placeholder `{sid}`:
-
-```json
-"proxy": "http://user-{sid}:pass@p.webshare.io:80"
+```
+GET /turnstile   submit a solve, returns task_id
+GET /result      poll; 202 process, 200 token, 500 fail
+GET /health      worker count, sid, proxy flag, stats
+GET /stats       aggregated history, per-SID breakdown
+GET /docs.html   this API reference as a page
 ```
 
-## Config
+## Configuration
+
+`config.json`:
 
 ```json
 {
   "sid": "",
   "proxy": "",
-  "workers": 16,
-  "width": 400,
-  "height": 720,
+  "workers": 20,
+  "width": 180,
+  "height": 320,
   "port": 5032,
   "task_timeout": 25
 }
 ```
 
-`workers` maksimal 16 (APK punya 16 proses). `width`/`height` = ukuran overlay
-WebView; jangan turunkan di bawah ~200x300, renderer bisa di-suspend Chromium.
+- `workers` — 20 maximum, one WebView process each.
+- `width` / `height` — overlay size. Keep it above roughly `200x300`; a
+  degenerate viewport makes Chromium suspend the renderer.
+- `proxy` — optional. Format `http://user:pass@host:port`. With it empty, each
+  SID derives its own exit port from the base host so instances rotate IPs.
+  A `{sid}` placeholder is supported: `http://user-{sid}:pass@host:80`.
 
-## Isi repo
-
-```
-capsfuck          CLI
-install.sh        installer satu baris
-main.py           server FastAPI
-config.json       config
-utils/            cdp, worker, pool, routes, stats, tunnel, config, logger
-clone/            source APK (Java) + build.sh
-docs/             TUNNELABC.md
-```
-
-APK `capsfuck.apk` ikut di `clone/build/`.
-
-## Cara kerja
+## How it works
 
 ```
-cloudflared quick tunnel → https://r{sid}.abc-tunnel.us
+cloudflared quick tunnel  ->  https://r<sid>.abc-tunnel.us
 uvicorn :5032
-16 proses worker, tiap proses 1 WebView + 1 port CDP
+20 worker processes, one WebView and one CDP port each
 ```
 
-Tiap worker proses terpisah karena WebView tidak boleh multi-proses dengan data
-dir sama. WebView-nya overlay 400x720 alpha 0.01 — kelihatan "ada" buat Chromium
-(tidak di-suspend) tapi tidak kelihatan di layar.
+Each WebView lives in its own process because Android refuses to share a WebView
+data directory across processes. The view is a 180x320 overlay at alpha 0.01: it
+counts as visible to Chromium, so the renderer is never throttled, but nothing
+shows on screen.
 
-## Catatan
+The public host is stable while the underlying quick tunnel is not. A watchdog
+respawns cloudflared, registers the new URL against the tunnel worker, and the
+`r<sid>.abc-tunnel.us` address keeps working.
 
-- Quick tunnel Cloudflare hidup terbatas (~1 menit per koneksi pada device ini) dan
-  watchdog langsung respawn + register ulang, jadi URL publik tetap sama.
-- RAM ~250-700 MB per WebView. 16 worker ≈ 5 GB.
-- Kalau server jalan tapi `/health` 200 dari lokal dan 530 dari publik, berarti
-  cloudflared sedang mati — `capsfuck start` lagi.
-- Statistik disimpan di `logs/capsfuck.db` (sqlite), bukan di memori.
+## Layout
+
+```
+capsfuck.apk      prebuilt browser
+capsfuck          CLI
+install.sh        one-line installer
+main.py           HTTP server
+docs.html         API reference
+config.json       configuration
+utils/            cdp, worker, pool, routes, stats, tunnel, config, logger
+android/          browser source and build script
+```
+
+Rebuild the APK after changing `android/`:
+
+```bash
+cd android && ANDROID_JAR=/path/to/android.jar bash build.sh
+```
+
+## Measured
+
+20 workers on a 7 GB device: 20 parallel solves complete in about 5.5 seconds,
+100% success on the Cloudflare test sitekey. Roughly 5 GB of RSS across the
+twenty renderers.
+
+## Notes
+
+- Quick tunnels are short-lived by design. `capsfuck status` shows whether the
+  tunnel process is alive; if the local `/health` answers but the public host
+  returns 530, restart with `capsfuck start`.
+- Managed challenges can hold a renderer for up to a minute. Only that worker
+  stalls; the rest of the pool keeps serving.
+- Statistics persist in `logs/capsfuck.db` (SQLite).
+
+MIT licensed.

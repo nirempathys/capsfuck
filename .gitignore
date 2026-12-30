@@ -3,5 +3,9 @@ __pycache__/
 logs/
 data/
 .capsfuck.cfg
-clone/build/*
-!clone/build/capsfuck.apk
+android/build/classes/
+android/build/dex/
+android/build/pkg/
+android/build/*.apk
+android/build/*.zip
+android/build/unsigned.apk
