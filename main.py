@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 
 from utils import sysinfo
 from utils.config import (HOST, PORT, WORKERS, CLEANUP_INTERVAL, TASK_TIMEOUT,
-                          LOGS_DIR, SID, AUTO_WORKERS, MAX_QUEUE, RETRIES)
+                          LOGS_DIR, SID, AUTO_WORKERS, MAX_QUEUE, RETRIES, MAX_CONCURRENT)
 from utils.logger import logger
 from utils.pool import Pool
 from utils.routes import register_routes
@@ -32,7 +32,7 @@ class Capsfuck:
             logger.info("auto workers: %d (avail %d MB)"
                         % (size, sysinfo.mem()["avail"]))
         self.pool = Pool(size, logger.info, TASK_TIMEOUT, self.stats,
-                         MAX_QUEUE, RETRIES)
+                         MAX_QUEUE, RETRIES, MAX_CONCURRENT)
         n = await asyncio.to_thread(self.pool.boot)
         logger.success("%d workers online" % n)
         task = asyncio.create_task(self.reap())

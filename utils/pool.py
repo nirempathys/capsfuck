@@ -54,13 +54,15 @@ class Task:
 
 class Pool:
     def __init__(self, size=None, log=None, timeout=25, stats=None,
-                 max_queue=64, retries=1):
+                 max_queue=64, retries=1, max_concurrent=0):
         self.size = size
         self.log = log or (lambda: None)
         self.timeout = timeout
         self.stats = stats
         self.max_queue = max(1, max_queue)
         self.retries = retries
+        self.max_concurrent = max(0, max_concurrent)
+        self._slots = threading.Semaphore(max_concurrent) if max_concurrent else None
 
         self.tasks = {}
         self.lock = threading.Lock()
@@ -70,12 +72,13 @@ class Pool:
         self.stop = threading.Event()
         self.running = 0
         self._ids = itertools.count()
+        self._logged = set()
         self._boot_lock = threading.Lock()
 
     # ---------- lifecycle ----------
 
     def boot(self):
-        ports = cdp.workers()
+        ports = cdp.probe_ports() or cdp.workers()
         want = self.size or sysinfo.worker_cap()
         self.log("pool: %d slots of %d reported ports (avail %d MB)"
                  % (min(want, len(ports)), len(ports), sysinfo.mem()["avail"]))
@@ -234,8 +237,18 @@ class Pool:
                 t = self.pending.get(timeout=1.0)
             except queue.Empty:
                 continue
+            if self._slots is not None:
+                # Hold here until a solve slot frees up: oversubscribing the
+                # renderers makes turnstile emit no token at all.
+                while not self.stop.is_set():
+                    if self._slots.acquire(timeout=0.5):
+                        break
+                if self.stop.is_set():
+                    continue
             with t._lock:
                 if t.state != QUEUED:
+                    if self._slots is not None:
+                        self._slots.release()
                     continue
                 t.state = PROCESS
                 t.started = time.time()
@@ -247,8 +260,9 @@ class Pool:
             self._attempt(t)
         finally:
             self.running -= 1
-            with self.lock:
-                self._record(t)
+            if self._slots is not None:
+                self._slots.release()
+            self._record(t)
 
     def _attempt(self, t):
         o = t.opts
@@ -306,17 +320,22 @@ class Pool:
     # ---------- accounting ----------
 
     def _record(self, t):
-        if getattr(t, "_logged", False):
+        with self.lock:
+            if t.id in self._logged:
+                return
+            if t.state not in TERMINAL:
+                return
+            self._logged.add(t.id)
+        if not self.stats:
             return
-        t._logged = True
-        if self.stats and t.state in TERMINAL:
-            try:
-                self.stats.log(t.opts.get("sid") or "",
-                               "%s %s" % (t.opts.get("type"), t.opts.get("url")),
-                               t.opts.get("sitekey") or "",
-                               t.state, round((t.ended or time.time()) - (t.started or t.created), 2))
-            except Exception:
-                pass
+        try:
+            self.stats.log(t.opts.get("sid") or "",
+                           "%s %s" % (t.opts.get("type"), t.opts.get("url")),
+                           t.opts.get("sitekey") or "",
+                           t.state,
+                           round((t.ended or time.time()) - (t.started or t.created), 2))
+        except Exception:
+            pass
 
     def snapshot(self):
         with self.lock:
@@ -332,6 +351,7 @@ class Pool:
             "states": states,
             "capacity": {
                 "workers": len(self.workers),
+                "max_concurrent": self.max_concurrent or len(self.workers),
                 "queue_max": self.max_queue,
                 "timeout": self.timeout,
             },

@@ -162,10 +162,42 @@ public class CapsService extends Service {
         }
     }
 
+    java.util.List<Integer> aliveSlots() {
+        java.util.TreeSet<Integer> slots = new java.util.TreeSet<Integer>();
+        String pkg = getPackageName();
+        java.io.File dir = new java.io.File("/proc");
+        java.io.File[] all = dir.listFiles();
+        if (all == null) {
+            return new java.util.ArrayList<Integer>();
+        }
+        for (java.io.File f : all) {
+            if (!f.getName().matches("\\d+")) {
+                continue;
+            }
+            try {
+                java.io.BufferedReader r = new java.io.BufferedReader(
+                        new java.io.FileReader(new java.io.File(f, "cmdline")));
+                String cmd = r.readLine();
+                r.close();
+                if (cmd == null || !cmd.startsWith(pkg + ":w")) {
+                    continue;
+                }
+                slots.add(Integer.parseInt(cmd.substring(cmd.indexOf(":w") + 2)));
+            } catch (Throwable t) {
+            }
+        }
+        return new java.util.ArrayList<Integer>(slots);
+    }
+
     void manifest(int n) {
+        java.util.List<Integer> alive = aliveSlots();
+        if (!alive.isEmpty()) {
+            n = alive.size();
+        }
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < n; i++) {
-            sb.append("worker").append(i).append("=").append(Worker.BASE_PORT + i * 2).append("\n");
+            int slot = alive.size() == n ? alive.get(i) : i;
+            sb.append("worker").append(i).append("=").append(Worker.BASE_PORT + slot * 2).append("\n");
         }
         sb.append("workers=").append(n).append("\n");
         sb.append("port=").append(Worker.BASE_PORT).append("\n");

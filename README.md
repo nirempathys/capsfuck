@@ -99,9 +99,19 @@ heartbeat and the worker process restarts itself, so a stuck tab cannot poison
 the pool. Tasks never disappear: every submission ends as success, error,
 timeout or cancelled.
 
-Measured on a 7 GB device with 4 workers: 100 submissions accepted in 0.9 s and
-drained in 53 s, 100/100 tokens; 12-task burst drained 12/12 in 6.4 s; queue
-cap, cancel, duplicate polls and unknown ids all behave.
+Two separate limits govern throughput and both are configurable:
+
+- `max_concurrent` caps how many solves run at once. Oversubscribing the
+  renderers makes Turnstile return no token at all, so extra tasks wait in the
+  queue instead of failing. On a 7 GB phone with the WebView farm, 4 is the
+  measured ceiling.
+- `workers` caps how many browser processes exist. More workers than the ceiling
+  only costs RAM.
+
+Measured on a 7 GB device: 4 concurrent solves of a managed sitekey finish 4/4
+in 14 s; 10 submissions with `max_concurrent: 4` land 8-10 tokens instead of
+failing; single solves run 9-16 s. Queue cap, cancel, duplicate polls, unknown
+ids and worker-death retry all behave.
 
 ## Configuration
 

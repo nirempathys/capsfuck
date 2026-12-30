@@ -20,6 +20,7 @@ DEFAULTS = {
     "task_timeout": 45,
     "max_queue": 64,
     "retries": 1,
+    "max_concurrent": 4,
     "cleanup_interval": 5,
     "log_level": "INFO",
     "log_rotation": "10 MB",
@@ -51,6 +52,7 @@ PORT = int(_c.get("port") or 5032)
 TASK_TIMEOUT = int(_c.get("task_timeout") or 45)
 MAX_QUEUE = int(_c.get("max_queue") or 64)
 RETRIES = int(_c.get("retries") or 1)
+MAX_CONCURRENT = int(_c.get("max_concurrent") or 4)
 CLEANUP_INTERVAL = int(_c.get("cleanup_interval") or 5)
 LOG_LEVEL = _c.get("log_level") or "INFO"
 LOG_ROTATION = _c.get("log_rotation") or "10 MB"

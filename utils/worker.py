@@ -6,6 +6,11 @@ import time
 from utils import cdp
 from utils.config import proxy_server
 
+TURNSTILE_STUB = """<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+</head><body style="margin:0;background:#fff"><div id="cf"></div></body></html>"""
+
 RECAPTCHA_V2 = """<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <script src="https://www.google.com/recaptcha/api.js" async defer></script>
@@ -179,23 +184,26 @@ class Worker:
     def _load(self, url, real, sitekey, action):
         c = self.c
         if real == "turnstile":
-            if not c.goto(url, 20):
+            # Serving the real page costs 5+ MB of DOM and starves the renderer,
+            # so turnstile never appears. Intercept the navigation and return a
+            # minimal document at the same origin instead: the widget still sees
+            # its own domain, which is all it validates.
+            target = origin(url)
+            if not target:
                 return False
-            end = time.time() + 12
-            injected = False
+            self._serve(TURNSTILE_STUB, target)
+            if not c.goto(url, 20):
+                self._unserve()
+                return False
+            end = time.time() + 10
             while time.time() < end:
                 try:
                     if c.eval("typeof window.turnstile", 2) == "object":
                         return True
-                    if not injected:
-                        c.eval("(()=>{if(window.__cf)return;window.__cf=1;"
-                               "const s=document.createElement('script');"
-                               "s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';"
-                               "document.head.appendChild(s)})()", 4)
-                        injected = True
                 except Exception:
                     pass
-                time.sleep(0.1)
+                time.sleep(0.08)
+            self._unserve()
             return False
         if real.startswith("recaptcha_v3"):
             html = RECAPTCHA_V3 % (sitekey, sitekey, action or "verify")

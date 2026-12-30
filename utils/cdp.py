@@ -12,6 +12,22 @@ class CdpError(Exception):
     pass
 
 
+def probe_ports(base=DEFAULT_PORT, limit=20):
+    """Ports that actually accept a TCP connection right now."""
+    import socket as _s
+    out = []
+    for i in range(limit):
+        p = base + i * 2
+        sk = _s.socket()
+        sk.settimeout(0.4)
+        try:
+            if sk.connect_ex(("127.0.0.1", p)) == 0:
+                out.append(p)
+        finally:
+            sk.close()
+    return out
+
+
 def workers():
     try:
         with open(MANIFEST) as f:
