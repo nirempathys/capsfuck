@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+logs/
+data/
+.capsfuck.cfg
+clone/build/*
+!clone/build/capsfuck.apk

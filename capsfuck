@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+
+CFG = os.path.join(ROOT, "config.json")
+PKG = "com.capsfuck"
+APK = os.environ.get("CAPSFUCK_APK", "/sdcard/capsfuck.apk")
+RELAY = "/sdcard/Download/capsfuck.relay"
+PREFIX = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
+
+B = "\033[1m"
+D = "\033[2m"
+R = "\033[0m"
+CY = "\033[36m"
+GR = "\033[32m"
+YL = "\033[33m"
+RD = "\033[31m"
+
+
+def cfg():
+    with open(CFG) as f:
+        return json.load(f)
+
+
+def save(c):
+    tmp = CFG + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(c, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, CFG)
+
+
+def sh(cmd, timeout=30):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
+    except Exception:
+        return subprocess.CompletedProcess(cmd, 1, "", "")
+
+
+def has_root():
+    return sh("command -v su", 5).returncode == 0 and sh("su -c id", 15).returncode == 0
+
+
+def relay():
+    try:
+        with open(RELAY) as f:
+            d = dict(l.split("=", 1) for l in f.read().splitlines() if "=" in l)
+        return int(d.get("workers", 0))
+    except Exception:
+        return 0
+
+
+def health():
+    import urllib.request
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/health" % cfg()["port"], timeout=3) as r:
+            return json.loads(r.read())
+    except Exception:
+        return None
+
+
+def pid_of(pattern):
+    r = sh("pgrep -f '%s' | head -1" % pattern, 10)
+    return int(r.stdout.strip()) if r.stdout.strip().isdigit() else 0
+
+
+def out(k, v, color="", width=9):
+    pad = " " * max(0, width - len(k))
+    print("  %s%s%s%s%s" % (D, k, R, pad, (color + str(v) + R) if color else v))
+
+
+def bar(title):
+    print()
+    print("%s%s%s" % (B, title, R))
+
+
+def status():
+    c = cfg()
+    h = health()
+    w = relay()
+    sp = pid_of("capsfuck.serve")
+    tp = pid_of("capsfuck.tunnel")
+    bar("capsfuck")
+    out("sid", c["sid"] or "belum diisi", GR if c["sid"] else YL)
+    out("proxy", c["proxy"] or "auto per-sid")
+    out("mode", "root" if has_root() else "manual")
+    out("browser", ("%d workers" % w) if w else "stop", GR if w else RD)
+    out("server", ("pid %d :%d" % (sp, c["port"])) if sp else "stop", GR if sp else RD)
+    if c["sid"]:
+        url = "https://r%s.abc-tunnel.us" % c["sid"]
+        out("tunnel", url if tp else "stop", CY if tp else RD)
+    if h:
+        s = h.get("stats") or {}
+        out("solved", "%d ok / %d gagal / avg %ss" % (s.get("solved", 0),
+                                                      s.get("failed", 0),
+                                                      s.get("avg", 0)), GR)
+    print()
+
+
+def ask(text, default=""):
+    v = input("  %s%s: " % (text, "" if not default else " [%s]" % default)).strip()
+    return v or default
+
+
+def ask_sid():
+    while True:
+        s = ask("sid (tanpa r)").lower().lstrip("r")
+        if s and s.isalnum() and 2 <= len(s) <= 20:
+            return s
+        print("  %shuruf/angka 2-20%s" % (D, R))
+
+
+def ensure_sid(c):
+    if c["sid"]:
+        return c["sid"]
+    sid = ask_sid()
+    import urllib.request
+    try:
+        req = urllib.request.Request(
+            "https://abc-tunnel.us/api/tunnel/register",
+            data=json.dumps({"shortId": sid, "tunnelUrl": "https://probe.invalid",
+                             "port": 1}).encode(),
+            headers={"content-type": "application/json"})
+        urllib.request.urlopen(req, timeout=8).read()
+    except Exception:
+        pass
+    c["sid"] = sid
+    save(c)
+    out("sid", sid, GR)
+    return sid
+
+
+def ensure_proxy(c):
+    if c["proxy"]:
+        return c["proxy"]
+    v = ask("proxy (kosong = auto per-sid)")
+    c["proxy"] = v
+    save(c)
+    return v
+
+
+def install_apk():
+    if not os.path.exists(APK):
+        out("apk", "tidak ada: %s" % APK, RD)
+        print("  %sdownload APK ke %s lalu ulangi%s" % (D, APK, R))
+        return False
+    dst = "/data/local/tmp/capsfuck.apk"
+    sh("su -c 'cp %s %s'" % (APK, dst), 60)
+    r = sh("su -c 'pm install -r -g %s'" % dst, 240)
+    ok = "Success" in (r.stdout + r.stderr)
+    out("apk", "terpasang" if ok else "gagal", GR if ok else RD)
+    if not ok:
+        print("  %s%s%s" % (D, (r.stdout + r.stderr).strip()[-160:], R))
+    return ok
+
+
+def push_cfg(c):
+    body = "workers=%d\nw=%d\nh=%d\nx=0\ny=0\nalpha=0.01\n" % (
+        c["workers"], c["width"], c["height"])
+    tmp = os.path.join(ROOT, ".capsfuck.cfg")
+    with open(tmp, "w") as f:
+        f.write(body)
+    sh("su -c 'cp %s /data/local/tmp/capsfuck.cfg && chmod 644 /data/local/tmp/capsfuck.cfg'" % tmp, 30)
+    os.remove(tmp)
+    out("browser", "%d workers @%dx%d" % (c["workers"], c["width"], c["height"]))
+
+
+def start_browser(c):
+    sh("su -c 'am start-foreground-service -n %s/.CapsService'" % PKG, 20)
+    time.sleep(1)
+
+
+def do_setup():
+    c = cfg()
+    bar("setup")
+    if not has_root():
+        out("root", "tidak ada su", RD)
+        print("  %sbrowser butuh root. install su dulu.%s" % (D, R))
+        return
+    root_grants()
+    ensure_sid(c)
+    ensure_proxy(c)
+    if not install_apk():
+        return
+    push_cfg(c)
+    start_browser(c)
+    out("tunnel", "menyala" if start_tunnel(c) else "gagal", GR)
+    print()
+
+
+def root_grants():
+    for cmd in (
+        "settings put global settings_enable_monitor_phantom_procs false",
+        "device_config put activity_manager max_phantom_processes 2147483647",
+        "cmd deviceidle whitelist +%s" % PKG,
+        "am set-standby-bucket %s active" % PKG,
+        "cmd appops set %s RUN_IN_BACKGROUND allow" % PKG,
+    ):
+        sh("su -c '%s'" % cmd, 15)
+    out("root", "izin diterapkan", GR)
+
+
+def start_tunnel(c):
+    if not c["sid"]:
+        return False
+    if pid_of("capsfuck.tunnel"):
+        return True
+    log = os.path.join(ROOT, "logs", "tunnel.log")
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    sh("nohup %s -m utils.tunnel > %s 2>&1 &" % (sys.executable, log), 10)
+    for _ in range(30):
+        time.sleep(1)
+        if pid_of("capsfuck.tunnel"):
+            return True
+    return False
+
+
+def do_start():
+    c = cfg()
+    if not c["sid"]:
+        print("  %ssid belum ada. jalankan: capsfuck setup%s" % (YL, R))
+        return
+    start_browser(c)
+    log = os.path.join(ROOT, "logs", "serve.log")
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    if not pid_of("capsfuck.serve"):
+        sh("nohup %s -m uvicorn main:app --host %s --port %d > %s 2>&1 &"
+           % (sys.executable, c["host"], c["port"], log), 10)
+    start_tunnel(c)
+    for _ in range(25):
+        time.sleep(1)
+        if health():
+            break
+    status()
+
+
+def do_stop():
+    for pat in ("capsfuck.tunnel", "capsfuck.serve", "cloudflared --url"):
+        r = sh("pgrep -f '%s'" % pat, 10)
+        for pid in r.stdout.split():
+            try:
+                os.kill(int(pid), signal.SIGTERM)
+            except Exception:
+                pass
+    sh("su -c 'am force-stop %s'" % PKG, 15)
+    print("  %sstop%s" % (GR, R))
+
+
+def do_stats():
+    h = health()
+    if not h:
+        print("  %sserver mati. capsfuck start%s" % (D, R))
+        return
+    s = h.get("stats") or {}
+    bar("statistik")
+    out("sukses", s.get("solved", 0), GR)
+    out("gagal", s.get("failed", 0), RD if s.get("failed") else "")
+    out("avg", "%ss" % s.get("avg", 0))
+    out("rate", "%s%%" % s.get("rate", 0), GR)
+    out("terakhir", "%ss lalu" % s.get("last", "-") if s.get("last") else "-")
+    for row in s.get("per_sid", []):
+        out(row["sid"], "%d ok / %d total" % (row["solved"], row["total"]))
+    print()
+
+
+def do_link():
+    c = cfg()
+    if not c["sid"]:
+        print("  %ssid belum ada%s" % (YL, R))
+        return
+    print("  %shttps://r%s.abc-tunnel.us%s" % (CY, c["sid"], R))
+    print("  %shttps://r%s.abc-tunnel.us/turnstile?url=...&sitekey=...%s" % (D, c["sid"], R))
+
+
+def do_set(args):
+    if len(args) < 2:
+        print("  capsfuck set <sid|proxy|workers> <nilai>")
+        return
+    c = cfg()
+    k, v = args[0], args[1]
+    if k not in ("sid", "proxy", "workers", "width", "height", "port"):
+        print("  %skunci tidak dikenal: %s%s" % (RD, k, R))
+        return
+    if k in ("workers", "width", "height", "port"):
+        v = int(v)
+    if k == "sid":
+        v = v.lower().lstrip("r")
+    c[k] = v
+    save(c)
+    out(k, v, GR)
+
+
+def do_kill(pid):
+    try:
+        os.kill(int(pid), signal.SIGTERM)
+        print("  %skill %s%s" % (GR, pid, R))
+    except Exception as e:
+        print("  %s%s%s" % (RD, e, R))
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else "status"
+    if cmd in ("status", "s", ""):
+        status()
+    elif cmd in ("setup", "install"):
+        do_setup()
+    elif cmd == "start":
+        do_start()
+    elif cmd == "stop":
+        do_stop()
+    elif cmd == "stats":
+        do_stats()
+    elif cmd == "link":
+        do_link()
+    elif cmd == "set":
+        do_set(args[1:])
+    elif cmd in ("kill",):
+        do_kill(args[1])
+    else:
+        print("  capsfuck [status|setup|start|stop|stats|link|set|kill]")
+
+
+if __name__ == "__main__":
+    main()

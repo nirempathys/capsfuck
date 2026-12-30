@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.capsfuck"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application
+        android:label="capsfuck"
+        android:hasCode="true"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true">
+
+        <service
+            android:name=".CapsService"
+            android:exported="true"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".W9"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w9" />
+        <service
+            android:name=".W8"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w8" />
+        <service
+            android:name=".W7"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w7" />
+        <service
+            android:name=".W6"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w6" />
+        <service
+            android:name=".W5"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w5" />
+        <service
+            android:name=".W4"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w4" />
+        <service
+            android:name=".W3"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w3" />
+        <service
+            android:name=".W2"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w2" />
+        <service
+            android:name=".W1"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w1" />
+
+        <service
+            android:name=".Worker"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w0" />
+        <service
+            android:name=".W10"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w10" />
+        <service
+            android:name=".W11"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w11" />
+        <service
+            android:name=".W12"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w12" />
+        <service
+            android:name=".W13"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w13" />
+        <service
+            android:name=".W14"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w14" />
+        <service
+            android:name=".W15"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":w15" />
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="com.capsfuck.START" />
+                <action android:name="com.capsfuck.CTL" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
