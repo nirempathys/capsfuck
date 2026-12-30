@@ -105,7 +105,11 @@ def status():
 
 
 def ask(text, default=""):
-    v = input("  %s%s: " % (text, "" if not default else " [%s]" % default)).strip()
+    try:
+        v = input("  %s%s: " % (text, "" if not default else " [%s]" % default)).strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return default
     return v or default
 
 
@@ -306,6 +310,10 @@ def do_kill(pid):
 
 
 def main():
+    try:
+        import readline  # noqa: F401
+    except Exception:
+        pass
     args = sys.argv[1:]
     cmd = args[0] if args else "status"
     if cmd in ("status", "s", ""):
