@@ -9,3 +9,4 @@ android/build/pkg/
 android/build/*.apk
 android/build/*.zip
 android/build/unsigned.apk
+android/build/
