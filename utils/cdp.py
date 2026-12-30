@@ -235,11 +235,24 @@ class Cdp:
             time.sleep(0.12)
         return False
 
+    def get_cookies(self):
+        try:
+            r = self.call("Network.getCookies", {}, 6)
+            return r.get("cookies", [])
+        except Exception:
+            return []
+
     def click(self, x, y):
-        for t, b, n in (("mouseMoved", "none", 0), ("mousePressed", "left", 1),
-                        ("mouseReleased", "left", 1)):
-            self.call("Input.dispatchMouseEvent",
-                      {"type": t, "x": x, "y": y, "button": b, "clickCount": n}, 4)
+        self.call("Input.dispatchMouseEvent",
+                  {"type": "mouseMoved", "x": x, "y": y, "button": "none"}, 4)
+        time.sleep(0.12)
+        self.call("Input.dispatchMouseEvent",
+                  {"type": "mousePressed", "x": x, "y": y, "button": "left",
+                   "buttons": 1, "clickCount": 1}, 4)
+        time.sleep(0.09)
+        self.call("Input.dispatchMouseEvent",
+                  {"type": "mouseReleased", "x": x, "y": y, "button": "left",
+                   "buttons": 0, "clickCount": 1}, 4)
 
     def shutdown(self):
         try:

@@ -53,14 +53,14 @@ class Pool:
     def available(self):
         return self.free is not None
 
-    def submit(self, url, sitekey, action=None, cdata=None, timeout=0, sid=""):
+    def submit(self, opts):
         tid = uuid.uuid4().hex[:16]
+        opts = dict(opts)
+        opts["timeout"] = int(opts.get("timeout") or 0) or self.timeout
+        opts["sid"] = opts.get("sid") or SID
         with self.lock:
             self.results[tid] = {"status": "process", "start": time.time()}
-        threading.Thread(target=self._work,
-                         args=(tid, url, sitekey, action, cdata,
-                               timeout or self.timeout, sid or SID),
-                         daemon=True).start()
+        threading.Thread(target=self._work, args=(tid, opts), daemon=True).start()
         return tid
 
     def get(self, tid):
@@ -72,12 +72,16 @@ class Pool:
         with self.lock:
             return self.results.pop(tid, None)
 
-    def _work(self, tid, url, sitekey, action, cdata, timeout, sid):
+    def _work(self, tid, opts):
         w = self.free.get()
         t0 = time.time()
         st, val = "error", "fail"
         try:
-            tok = w.solve(url, sitekey, action, cdata, timeout)
+            tok = w.solve(opts.get("url"), opts.get("sitekey"),
+                          opts.get("type") or "turnstile",
+                          opts.get("action"), opts.get("cdata"),
+                          opts.get("timeout"), opts.get("version"),
+                          opts.get("enterprise"), opts.get("proxy"))
             if tok:
                 st, val = "success", tok
         except Exception as e:
@@ -93,7 +97,9 @@ class Pool:
             self.results[tid] = {"status": st, "value": val, "elapsed": el}
         if self.stats:
             try:
-                self.stats.log(sid, url, sitekey, st, el)
+                self.stats.log(opts.get("sid") or "",
+                               "%s %s" % (opts.get("type"), opts.get("url")),
+                               opts.get("sitekey") or "", st, el)
             except Exception:
                 pass
 

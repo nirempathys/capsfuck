@@ -42,12 +42,32 @@ curl "https://r<sid>.abc-tunnel.us/result?id=<task_id>"
 ```
 
 ```
-GET /turnstile   submit a solve, returns task_id
-GET /result      poll; 202 process, 200 token, 500 fail
-GET /health      worker count, sid, proxy flag, stats
-GET /stats       aggregated history, per-SID breakdown
-GET /docs.html   this API reference as a page
+POST /solve      unified submit; dispatch by "type"
+GET  /turnstile  shortcut for type=turnstile
+GET  /recaptchav2, /recaptchav2invisible, /recaptchav2enterprise
+GET  /recaptchav3, /recaptchav3enterprise
+GET  /hcaptcha   shortcut for type=hcaptcha
+GET  /cloudflare harvest cf_clearance
+GET  /result     poll; 202 process, 200 token, 500 fail
+GET  /health     worker count, sid, proxy flag, types, stats
+GET  /stats      aggregated history, per-SID breakdown
+GET  /docs.html  API reference page
 ```
+
+### Types
+
+| type | status | returns |
+|---|---|---|
+| `turnstile` | working | token |
+| `recaptcha` v2 / v3 | partial | token |
+| `hcaptcha` | partial | token |
+| `cloudflare` | partial | `cf_clearance` |
+| `datadome`, `perimeterx`, `akamai`, `awswaf` | cookie harvest | cookie JSON |
+
+`turnstile` is the proven path. reCAPTCHA and hCaptcha render and receive clicks
+but do not complete inside the WebView: they need a risk score and, when
+challenged, an image puzzle that this build cannot solve. Cookie types depend on
+the target actually issuing the clearance cookie to a WebView user agent.
 
 ## Configuration
 
