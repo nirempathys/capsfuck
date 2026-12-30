@@ -60,6 +60,33 @@ class Worker:
         self.sitekey = None
         self.url = None
         self.proxy = None
+        self.active = 0
+        self.dead = False
+
+    def busy(self):
+        return self.active > 0
+
+    def reset(self):
+        """Free the page and drop the renderer to shrink RSS."""
+        c = self.c
+        if c is None:
+            return
+        try:
+            c.goto("about:blank", 6)
+        except Exception:
+            pass
+        try:
+            c.call("HeapProfiler.collectGarbage", {}, 4)
+        except Exception:
+            pass
+        try:
+            c.call("Memory.simulatePressureNotification",
+                   {"level": "critical"}, 3)
+        except Exception:
+            pass
+        self.kind = None
+        self.sitekey = None
+        self.url = None
 
     def connect(self):
         if self.c:
@@ -67,7 +94,7 @@ class Worker:
                 self.c.shutdown()
             except Exception:
                 pass
-        self.c = cdp.Cdp(port=self.port, timeout=12).open(tries=3)
+        self.c = cdp.Cdp(port=self.port, timeout=8).open(tries=2)
         self.c.call("Emulation.setDeviceMetricsOverride",
                     {"width": 400, "height": 720, "deviceScaleFactor": 2.0, "mobile": True}, 6)
         self.ready = True
@@ -94,7 +121,16 @@ class Worker:
     def solve(self, url, sitekey, kind="turnstile", action=None, cdata=None,
               timeout=25, version=None, enterprise=False, proxy=None):
         with self.lock:
+            self.active += 1
             real = self._kind(kind, version, enterprise)
+            try:
+                return self._solve_inner(url, sitekey, real, action, cdata,
+                                         timeout, proxy)
+            finally:
+                self.active -= 1
+
+    def _solve_inner(self, url, sitekey, real, action, cdata, timeout, proxy):
+        if True:
             for _ in range(2):
                 try:
                     self.apply_proxy(proxy)
@@ -262,6 +298,24 @@ class Worker:
             time.sleep(0.4)
         return None
 
+    def _click_checkbox(self):
+        """Click the real checkbox: 28px from the frame's left edge, vertically
+        centred inside the 78px anchor row."""
+        try:
+            box = self.c.eval(
+                "(()=>{for(const f of document.querySelectorAll('iframe')){"
+                "const r=f.getBoundingClientRect();"
+                "if(r.width>100&&r.width<400&&r.height>40&&r.height<120&&r.y>=0)"
+                "{return JSON.stringify({x:r.x,y:r.y,w:r.width,h:r.height})}}"
+                "return null})()", 4)
+        except Exception:
+            return False
+        if not box or not box.startswith('{"x"'):
+            return False
+        p = json.loads(box)
+        self.c.click(p["x"] + 28, p["y"] + p["h"] / 2)
+        return True
+
     def _click(self, selector, dx=30, dy=None):
         try:
             box = self.c.eval(
@@ -283,7 +337,8 @@ class Worker:
         if tok:
             return tok
         if not invisible:
-            self._click("iframe[title*='reCAPTCHA']", 28)
+            if not self._click_checkbox():
+                self._click("iframe[title*='reCAPTCHA']", 28)
         tok = self._wait("window.__t||''", timeout)
         if tok:
             return tok
@@ -310,7 +365,8 @@ class Worker:
         tok = self._wait("window.__t||''", 6)
         if tok:
             return tok
-        self._click("iframe[title*='hCaptcha'], iframe[src*='hcaptcha']", 30)
+        if not self._click_checkbox():
+            self._click("iframe[title*='hCaptcha'], iframe[src*='hcaptcha']", 30)
         tok = self._wait("window.__t||''", timeout)
         if tok:
             return tok
@@ -347,7 +403,8 @@ class Worker:
             if c.eval("window.__e||''", 3):
                 return None
             if clicked < 2 and c.eval("document.querySelectorAll('iframe').length", 3):
-                self._click("iframe", 30)
+                if not self._click_checkbox():
+                    self._click("iframe", 30)
                 clicked += 1
             time.sleep(0.05)
         return None

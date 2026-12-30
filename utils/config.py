@@ -17,7 +17,9 @@ DEFAULTS = {
     "height": 720,
     "host": "127.0.0.1",
     "port": 5032,
-    "task_timeout": 25,
+    "task_timeout": 45,
+    "max_queue": 64,
+    "retries": 1,
     "cleanup_interval": 5,
     "log_level": "INFO",
     "log_rotation": "10 MB",
@@ -41,11 +43,14 @@ SID = str(_c.get("sid") or "")
 PROXY = str(_c.get("proxy") or "")
 PROXY_SCHEME = str(_c.get("proxy_scheme") or "http")
 WORKERS = int(_c.get("workers") or 0)
+AUTO_WORKERS = bool(_c.get("auto_workers", True))
 WIDTH = int(_c.get("width") or 400)
 HEIGHT = int(_c.get("height") or 720)
 HOST = _c.get("host") or "127.0.0.1"
 PORT = int(_c.get("port") or 5032)
-TASK_TIMEOUT = int(_c.get("task_timeout") or 25)
+TASK_TIMEOUT = int(_c.get("task_timeout") or 45)
+MAX_QUEUE = int(_c.get("max_queue") or 64)
+RETRIES = int(_c.get("retries") or 1)
 CLEANUP_INTERVAL = int(_c.get("cleanup_interval") or 5)
 LOG_LEVEL = _c.get("log_level") or "INFO"
 LOG_ROTATION = _c.get("log_rotation") or "10 MB"

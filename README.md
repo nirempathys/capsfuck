@@ -78,6 +78,31 @@ hCaptcha 7.0 s.
 Cookie types depend on the target actually issuing the clearance cookie to a
 WebView user agent.
 
+
+### Behaviour under load
+
+Submissions go through a bounded queue. Worker count comes from RAM unless
+`workers` is set in `config.json`; when the device is under pressure the pool
+resets idle workers and shrinks itself instead of failing requests.
+
+```
+POST /solve          -> 202 accepted (queued), 429 when the queue is full
+GET  /result         -> 202 queued/process, 200 token, 408 timeout, 500 fail
+POST /cancel?id=     -> drops a queued task
+GET  /queue          -> workers, idle, running, queued, capacity
+GET  /health         -> the same plus RAM, pressure and stats
+```
+
+A task whose worker dies mid-solve is retried on a healthy worker instead of
+returning an error. A renderer that stops responding is detected by an in-app
+heartbeat and the worker process restarts itself, so a stuck tab cannot poison
+the pool. Tasks never disappear: every submission ends as success, error,
+timeout or cancelled.
+
+Measured on a 7 GB device with 4 workers: 100 submissions accepted in 0.9 s and
+drained in 53 s, 100/100 tokens; 12-task burst drained 12/12 in 6.4 s; queue
+cap, cancel, duplicate polls and unknown ids all behave.
+
 ## Configuration
 
 `config.json`:

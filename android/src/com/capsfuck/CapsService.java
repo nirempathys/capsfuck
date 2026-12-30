@@ -78,6 +78,7 @@ public class CapsService extends Service {
                             Log.i(TAG, "spawn w" + i + " " + t);
                         }
                     }
+                    killStale(n);
                     manifest(n);
                     try {
                         Thread.sleep(8000);
@@ -104,6 +105,61 @@ public class CapsService extends Service {
         } catch (Throwable t) {
         }
         return n;
+    }
+
+    void killStale(int keep) {
+        try {
+            java.io.BufferedReader p = new java.io.BufferedReader(
+                    new java.io.FileReader("/proc/self/status"));
+            String ln;
+            while ((ln = p.readLine()) != null) {
+                if (ln.startsWith("Pid:")) {
+                    break;
+                }
+            }
+            p.close();
+        } catch (Throwable t) {
+        }
+        try {
+            java.io.File dir = new java.io.File("/proc");
+            StringBuilder mine = new StringBuilder();
+            java.io.BufferedReader st = new java.io.BufferedReader(
+                    new java.io.FileReader("/proc/self/cmdline"));
+            mine.append(st.readLine());
+            st.close();
+            String base = mine.toString().split("\u0000")[0];
+            String pkg = base.contains(":") ? base.split(":")[0] : base;
+            for (java.io.File f : dir.listFiles()) {
+                String name = f.getName();
+                if (!name.matches("\\d+")) {
+                    continue;
+                }
+                int pid = Integer.parseInt(name);
+                if (pid == android.os.Process.myPid()) {
+                    continue;
+                }
+                try {
+                    java.io.BufferedReader r = new java.io.BufferedReader(
+                            new java.io.FileReader("/proc/" + pid + "/cmdline"));
+                    String cmd = r.readLine();
+                    r.close();
+                    if (cmd == null) {
+                        continue;
+                    }
+                    if (!cmd.startsWith(pkg + ":w")) {
+                        continue;
+                    }
+                    int idx = Integer.parseInt(cmd.substring(cmd.indexOf(":w") + 2));
+                    if (idx >= keep) {
+                        android.os.Process.killProcess(pid);
+                        Log.i(TAG, "killed stale " + cmd + " pid " + pid);
+                    }
+                } catch (Throwable t) {
+                }
+            }
+        } catch (Throwable t) {
+            Log.i(TAG, "killStale " + t);
+        }
     }
 
     void manifest(int n) {

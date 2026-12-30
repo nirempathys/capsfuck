@@ -37,7 +37,7 @@ class Cdp:
         self.hooks = {}
         self.target_id = None
 
-    def open(self, tries=3):
+    def open(self, tries=2):
         last = None
         for _ in range(tries):
             try:
@@ -48,7 +48,7 @@ class Cdp:
             except Exception as e:
                 last = e
                 self.shutdown()
-                time.sleep(0.35)
+                time.sleep(0.2)
         raise CdpError("open: %s" % last)
 
     def _handshake(self):
@@ -70,12 +70,33 @@ class Cdp:
             raise CdpError("ws upgrade failed")
         self.sock = s
         tid = self.want
+        infos = self.raw("Target.getTargets")["result"]["targetInfos"]
+        pages = [t for t in infos if t.get("type") == "page"]
+        if not pages:
+            raise CdpError("no page")
         if not tid:
-            infos = self.raw("Target.getTargets")["result"]["targetInfos"]
-            pages = [t for t in infos if t.get("type") == "page"]
-            if not pages:
-                raise CdpError("no page")
-            tid = pages[0]["targetId"]
+            free = [t for t in pages if not t.get("attached")]
+            tid = (free or pages)[0]["targetId"]
+        # Collapse leaked tabs: WebView may spawn extra targets over time and
+        # each one holds a renderer, which starves RAM.
+        for extra in pages:
+            if extra["targetId"] == tid:
+                continue
+            try:
+                self.raw("Target.closeTarget", {"targetId": extra["targetId"]}, 4)
+            except Exception:
+                pass
+        # A crashed client leaves the page marked attached forever: CDP will not
+        # let anyone evaluate in it again. Opening a fresh tab is the only
+        # reliable recovery, so probe first and replace a stuck page.
+        if not self._can_use(tid):
+            fresh = self._new_tab()
+            if fresh:
+                try:
+                    self.raw("Target.closeTarget", {"targetId": tid}, 4)
+                except Exception:
+                    pass
+                tid = fresh
         self.target_id = tid
         self.raw("Target.attachToTarget", {"targetId": tid, "flatten": True})
         end = time.time() + self.timeout
@@ -87,6 +108,58 @@ class Cdp:
                 self.sid = j["params"]["sessionId"]
             else:
                 self.dispatch(j)
+
+    def _can_use(self, tid):
+        try:
+            self._send({"id": 87000 + self.mid, "method": "Target.attachToTarget",
+                        "params": {"targetId": tid, "flatten": True}})
+            self.mid += 1
+            end = time.time() + 4
+            sid = None
+            while time.time() < end:
+                j = self._next(end)
+                if j is None:
+                    break
+                if j.get("method") == "Target.attachedToTarget":
+                    sid = j["params"]["sessionId"]
+                    break
+            if not sid:
+                return False
+            self._send({"id": 87100 + self.mid, "method": "Target.detachFromTarget",
+                        "params": {"sessionId": sid}})
+            self.mid += 1
+            return True
+        except Exception:
+            return False
+
+    def _new_tab(self):
+        try:
+            r = self.raw("Target.createTarget", {"url": "about:blank"}, 8)
+            return r.get("result", {}).get("targetId")
+        except Exception:
+            return None
+
+    def detachAll(self, tid):
+        for _ in range(3):
+            try:
+                infos = self.raw("Target.getTargets")["result"]["targetInfos"]
+            except Exception:
+                return
+            page = [t for t in infos if t.get("targetId") == tid]
+            if not page or not page[0].get("attached"):
+                return
+            try:
+                self._send({"id": 88000 + self.mid, "method": "Target.detachFromTarget",
+                            "params": {"targetId": tid}})
+                self.mid += 1
+                end = time.time() + 1.5
+                while time.time() < end:
+                    j = self._next(end)
+                    if j is None:
+                        break
+            except Exception:
+                return
+            time.sleep(0.1)
 
     def _warm(self):
         for _ in range(10):

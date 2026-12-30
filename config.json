@@ -1,13 +1,16 @@
 {
-  "sid": "",
+  "sid": "mycapsfuck",
   "proxy": "",
   "proxy_scheme": "http",
-  "workers": 20,
+  "workers": 0,
   "width": 180,
   "height": 320,
   "host": "127.0.0.1",
   "port": 5032,
-  "task_timeout": 25,
+  "task_timeout": 45,
   "cleanup_interval": 5,
-  "log_level": "INFO"
+  "log_level": "INFO",
+  "auto_workers": true,
+  "max_queue": 64,
+  "retries": 1
 }

@@ -4,6 +4,7 @@ from fastapi import Body, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from utils import sysinfo
 from utils.config import SID, PROXY
 from utils.logger import logger
 
@@ -53,10 +54,18 @@ def register_routes(app, server):
                 return JSONResponse({"status": "error", "value": "url required"}, 400)
         elif not req.get("sitekey"):
             return JSONResponse({"status": "error", "value": "sitekey required"}, 400)
-        tid = p.submit(req)
-        logger.info("%s %s" % (t, tid))
-        return JSONResponse({"task_id": tid, "status": "accepted",
-                             "type": t, "workers": len(p.workers)}, 202)
+        try:
+            tid = p.submit(req)
+        except OverflowError:
+            snap = p.snapshot()
+            return JSONResponse({"status": "error", "value": "queue full",
+                                 "queued": snap["queued"],
+                                 "queue_max": snap["capacity"]["queue_max"]}, 429)
+        snap = p.snapshot()
+        logger.info("%s %s (queue %d)" % (t, tid, snap["queued"]))
+        return JSONResponse({"task_id": tid, "status": "accepted", "type": t,
+                             "workers": snap["workers"], "queued": snap["queued"],
+                             "queue_max": snap["capacity"]["queue_max"]}, 202)
 
     @app.post("/solve")
     async def solve(req: SolveRequest = Body(..., openapi_examples=EXAMPLES)):
@@ -128,17 +137,37 @@ def register_routes(app, server):
         r = p.get(id)
         if not r:
             return JSONResponse({"status": "error", "value": "not_found"}, 404)
-        if r["status"] == "process":
+        if r["status"] in ("process", "queued"):
             return JSONResponse(r, 202)
         p.pop(id)
-        return JSONResponse(r, 200 if r["status"] == "success" else 500)
+        code = 200 if r["status"] == "success" else (
+            408 if r["status"] in ("timeout", "cancelled") else 500)
+        return JSONResponse(r, code)
 
     @app.get("/health")
     async def health():
         p = pool()
-        return {"status": "ok", "sid": SID, "workers": len(p.workers) if p else 0,
-                "proxy": bool(PROXY), "types": list(TYPES),
-                "stats": server.stats.summary() if server.stats else {}}
+        m = sysinfo.mem()
+        out = {"status": "ok", "sid": SID, "proxy": bool(PROXY),
+               "types": list(TYPES),
+               "ram": {"total": m["total"], "avail": m["avail"], "percent": m["percent"]},
+               "pressure": sysinfo.pressure()}
+        if p:
+            out.update(p.snapshot())
+        out["stats"] = server.stats.summary() if server.stats else {}
+        return out
+
+    @app.post("/cancel")
+    async def cancel(id: str = Query(...)):
+        p = pool()
+        if p is None:
+            return JSONResponse({"status": "error", "value": "not ready"}, 503)
+        return {"task_id": id, "cancelled": p.cancel(id)}
+
+    @app.get("/queue")
+    async def queue_view():
+        p = pool()
+        return p.snapshot() if p else {}
 
     @app.get("/stats")
     async def stats():

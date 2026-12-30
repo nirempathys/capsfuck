@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Process;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.WindowManager;
@@ -128,12 +129,42 @@ public class Worker extends Service {
                             if (web == null) {
                                 spawn();
                             }
+                            prune();
+                            heartbeat();
                             writeInfo();
                         }
                     });
                 }
             }
         }, "dog").start();
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            if (web != null) {
+                if (wm != null) {
+                    try {
+                        wm.removeView(web);
+                    } catch (Throwable t) {
+                    }
+                }
+                web.stopLoading();
+                web.loadUrl("about:blank");
+                web.clearHistory();
+                web.removeAllViews();
+                web.destroy();
+                web = null;
+            }
+        } catch (Throwable t) {
+            log("destroy " + t);
+        }
+        try {
+            stopForeground(true);
+        } catch (Throwable t) {
+        }
+        super.onDestroy();
+        Process.killProcess(Process.myPid());
     }
 
     void loadCfg() {
@@ -206,6 +237,52 @@ public class Worker extends Service {
             log("w" + idx + " up pid " + android.os.Process.myPid() + " @" + gw + "x" + gh);
         } catch (Throwable t) {
             log("spawn " + t);
+        }
+    }
+
+    volatile long lastPong = System.currentTimeMillis();
+    volatile long lastPing = 0L;
+
+    void heartbeat() {
+        // Ask the renderer whether it is alive. An unresponsive renderer stays
+        // unusable forever, so restart the process and let the supervisor
+        // respawn a clean one.
+        long now = System.currentTimeMillis();
+        if (now - lastPong > 75000L) {
+            log("w" + idx + " renderer unresponsive for " + (now - lastPong) + "ms, restarting");
+            try {
+                Process.killProcess(Process.myPid());
+            } catch (Throwable t) {
+            }
+            return;
+        }
+        if (now - lastPing < 15000L || web == null) {
+            return;
+        }
+        lastPing = now;
+        try {
+            web.evaluateJavascript("1", new android.webkit.ValueCallback<String>() {
+                public void onReceiveValue(String v) {
+                    lastPong = System.currentTimeMillis();
+                }
+            });
+        } catch (Throwable t) {
+            log("w" + idx + " ping failed " + t);
+        }
+    }
+
+    void prune() {
+        try {
+            if (web != null && web.getUrl() != null
+                    && !web.getUrl().startsWith("about:")) {
+                return;
+            }
+            if (web != null) {
+                web.loadUrl("about:blank");
+                web.clearHistory();
+            }
+        } catch (Throwable t) {
+            log("prune " + t);
         }
     }
 

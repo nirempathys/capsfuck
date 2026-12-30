@@ -5,8 +5,9 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
+from utils import sysinfo
 from utils.config import (HOST, PORT, WORKERS, CLEANUP_INTERVAL, TASK_TIMEOUT,
-                          LOGS_DIR, SID)
+                          LOGS_DIR, SID, AUTO_WORKERS, MAX_QUEUE, RETRIES)
 from utils.logger import logger
 from utils.pool import Pool
 from utils.routes import register_routes
@@ -25,7 +26,13 @@ class Capsfuck:
         if not SID:
             logger.warning("sid kosong. jalankan: capsfuck setup")
         self.stats = Stats(str(LOGS_DIR / "capsfuck.db"))
-        self.pool = Pool(WORKERS or None, logger.info, TASK_TIMEOUT, self.stats)
+        size = WORKERS or None
+        if AUTO_WORKERS and not size:
+            size = sysinfo.worker_cap()
+            logger.info("auto workers: %d (avail %d MB)"
+                        % (size, sysinfo.mem()["avail"]))
+        self.pool = Pool(size, logger.info, TASK_TIMEOUT, self.stats,
+                         MAX_QUEUE, RETRIES)
         n = await asyncio.to_thread(self.pool.boot)
         logger.success("%d workers online" % n)
         task = asyncio.create_task(self.reap())
@@ -40,6 +47,8 @@ class Capsfuck:
         while True:
             await asyncio.sleep(CLEANUP_INTERVAL)
             self.pool.gc()
+            if AUTO_WORKERS:
+                self.pool.rebalance()
 
 
 _app = Capsfuck()
