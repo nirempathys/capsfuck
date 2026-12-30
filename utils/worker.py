@@ -1,7 +1,7 @@
+import base64
 import json
 import threading
 import time
-from urllib.parse import quote
 
 from utils import cdp
 from utils.config import proxy_server
@@ -44,8 +44,9 @@ COOKIE_KEYS = {
 }
 
 
-def data_url(html):
-    return "data:text/html;charset=utf-8," + quote(html)
+def origin(url):
+    p = (url or "").split("/")
+    return p[0] + "//" + p[2] if len(p) > 2 else ""
 
 
 class Worker:
@@ -170,7 +171,12 @@ class Worker:
             size = "invisible" if real.endswith("invisible") else "normal"
             html = RECAPTCHA_V2 % (sitekey, size)
             probe = "window.grecaptcha"
-        if not c.goto(data_url(html), 15):
+        target = origin(url)
+        if not target:
+            return False
+        self._serve(html, target)
+        if not c.goto(url, 20):
+            self._unserve()
             return False
         end = time.time() + 12
         while time.time() < end:
@@ -180,7 +186,43 @@ class Worker:
             except Exception:
                 pass
             time.sleep(0.1)
+        self._unserve()
         return False
+
+    def _serve(self, html, target):
+        body = base64.b64encode(html.encode()).decode()
+        c = self.c
+
+        def hook(p):
+            rid = (p or {}).get("requestId")
+            if not rid:
+                return
+            u = ((p.get("request") or {}).get("url") or "").rstrip("/")
+            try:
+                if u == target.rstrip("/"):
+                    c.post("Fetch.fulfillRequest", {
+                        "requestId": rid, "responseCode": 200,
+                        "responseHeaders": [{"name": "Content-Type",
+                                             "value": "text/html; charset=utf-8"}],
+                        "body": body})
+                else:
+                    c.post("Fetch.continueRequest", {"requestId": rid})
+            except Exception:
+                pass
+
+        c.hooks["Fetch.requestPaused"] = hook
+        try:
+            c.call("Fetch.enable", {"patterns": [{"urlPattern": target + "*",
+                                                 "requestStage": "Request"}]}, 8)
+        except Exception:
+            pass
+
+    def _unserve(self):
+        try:
+            self.c.call("Fetch.disable", {}, 5)
+        except Exception:
+            pass
+        self.c.hooks.pop("Fetch.requestPaused", None)
 
     def _live(self):
         try:
