@@ -104,27 +104,36 @@ def status():
     print()
 
 
+EOF = False
+
+
 def ask(text, default=""):
+    global EOF
     try:
         v = input("  %s%s: " % (text, "" if not default else " [%s]" % default)).strip()
     except (EOFError, KeyboardInterrupt):
         print()
+        EOF = True
         return default
     return v or default
 
 
 def ask_sid():
-    while True:
+    while not EOF:
         s = ask("sid (tanpa r)").lower().lstrip("r")
         if s and s.isalnum() and 2 <= len(s) <= 20:
             return s
         print("  %shuruf/angka 2-20%s" % (D, R))
+    return ""
 
 
 def ensure_sid(c):
     if c["sid"]:
         return c["sid"]
     sid = ask_sid()
+    if not sid:
+        print("  %ssid kosong, setup berhenti%s" % (YL, R))
+        return ""
     import urllib.request
     try:
         req = urllib.request.Request(
@@ -189,7 +198,8 @@ def do_setup():
         print("  %sbrowser butuh root. install su dulu.%s" % (D, R))
         return
     root_grants()
-    ensure_sid(c)
+    if not ensure_sid(c):
+        return
     ensure_proxy(c)
     if not install_apk():
         return
